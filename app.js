@@ -1,8 +1,8 @@
-/* Nexpede Rider app v4.2.0 */
+/* Nexpede Rider app v4.3.0 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbypjbMV2PhKwmR9IoZKe4_wbBlggGtTpUweBGMfPUUaaUIRwHi5yLaP5jB5eCg2R5E3/exec';
-  var VERSION = '4.2.0';
+  var VERSION = '4.3.0';
   var IDLE_MS = 15 * 60 * 1000;
   var REASONS = ['Customer not reachable', 'Customer not available', 'Wrong or incomplete address', 'Customer refused', 'Customer asked to reschedule', 'Area not accessible', 'Other (write in Notes)'];
   var OPEN = { 'Assigned': 1, 'Out for Delivery': 1, 'Failed': 1, 'Rescheduled': 1, '': 1 };
@@ -19,7 +19,7 @@
   function mapLink(a, c) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([a, c].filter(Boolean).join(', ')); }
   function initials(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join(''); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-  function custKey(p) { var d = digits(p.ph); return d.length >= 10 ? 'p' + d.slice(-10) : 'n' + String(p.nm || '').trim().toLowerCase(); }
+  function custKey(p) { if (p.pend || (!digits(p.ph) && !String(p.nm || '').trim())) return 'b' + p.b; var d = digits(p.ph); return d.length >= 10 ? 'p' + d.slice(-10) : 'n' + String(p.nm || '').trim().toLowerCase(); }
   function greet() { var h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
   function hrs(h) { if (h == null) return '–'; if (h < 1) return Math.round(h * 60) + ' min'; if (h < 48) return (Math.round(h * 10) / 10) + ' h'; return (Math.round(h / 24 * 10) / 10) + ' days'; }
   function statusTag(st) {
@@ -252,9 +252,9 @@
       var ps = groups[k];
       ps.sort(function (a, b) { return (a.dueTs || 9e15) - (b.dueTs || 9e15); });
       var r = Math.min.apply(null, ps.map(function (p) { return rank[p.st] == null ? 1 : rank[p.st]; }));
-      return { key: k, ps: ps, rank: r, due: Math.min.apply(null, ps.map(function (p) { return p.dueTs || 9e15; })), city: (ps[0].ci || '').toLowerCase() };
+      return { key: k, ps: ps, need: ps.length === 1 && !!ps[0].pend, rank: r, due: Math.min.apply(null, ps.map(function (p) { return p.dueTs || 9e15; })), city: (ps[0].ci || '').toLowerCase() };
     });
-    stops.sort(function (a, b) { return a.rank - b.rank || a.due - b.due || (a.city < b.city ? -1 : a.city > b.city ? 1 : 0); });
+    stops.sort(function (a, b) { return (b.need - a.need) || a.rank - b.rank || a.due - b.due || (a.city < b.city ? -1 : a.city > b.city ? 1 : 0); });
     stops.forEach(function (s, i) { s.no = i + 1; });
     return stops;
   }
@@ -327,7 +327,7 @@
     }).join('') + '<hr>' + (S.installEvt ? '<a href="#" id="inst">' + I.dl + '<span>Install app</span></a>' : '') + '<a href="#" id="sout">' + I.out + '<span>Sign out</span></a>';
     $('#sout').onclick = function (e) { e.preventDefault(); confirmSignOut(); };
     if ($('#inst')) $('#inst').onclick = function (e) { e.preventDefault(); doInstall(); };
-    $('#sfoot').textContent = 'Nexpede Rider ' + VERSION;
+    $('#sfoot').textContent = '© ' + new Date().getFullYear() + ' Nexpede Express';
     $('#title').textContent = TITLES[S.route] || 'Nexpede Rider';
     syncChip();
   }
@@ -362,7 +362,7 @@
     var d = S.data, s = d.summary, op = openParcels(), stops = buildStops(op);
     var todayTotal = s.today + op.length, pct = todayTotal ? Math.round(s.today / todayTotal * 100) : 0;
     var first = (d.profile.name || '').split(' ')[0];
-    var next = stops[0];
+    var next = stops.filter(function (x) { return !x.need; })[0];
     var h = '<h1 class="h1">' + greet() + ', ' + esc(first) + '</h1><p class="sub">' + new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + (d.profile.hub ? ' · ' + esc(d.profile.hub) + ' hub' : '') + '</p>';
     h += '<section class="run"><div class="run-top"><div><div class="run-label">Delivered today</div><div class="run-big num">' + s.today + ' <small>of ' + todayTotal + '</small></div></div>' +
       '<a class="btn btn-primary btn-sm" href="#jobs">Open my jobs</a></div><div class="bar"><i style="width:' + pct + '%"></i></div>' +
@@ -398,11 +398,23 @@
     h += '<div class="chips">' + chips.map(function (c) { return '<button class="chip" data-chip="' + c[0] + '" aria-pressed="' + (S.chip === c[0]) + '">' + c[1] + ' (' + c[2] + ')</button>'; }).join('') + '</div>';
     if (S.route === 'bulk' && stops.length) h += '<div style="display:flex;gap:8px;margin:-4px 0 12px"><button class="btn btn-ghost btn-sm" id="selall">Select all shown</button><button class="btn btn-ghost btn-sm" id="selnone">Clear</button></div>';
     if (!stops.length) return h + '<div class="empty"><b>' + (op.length ? 'Nothing matches' : 'No parcels assigned to you') + '</b>' + (op.length ? 'Try another search or filter.' : 'When the office assigns parcels to you, they show up here.') + '</div>';
-    return h + stops.map(stopCard).join('');
+    var need = stops.filter(function (x) { return x.need; }), rest = stops.filter(function (x) { return !x.need; });
+    if (need.length) h += '<div class="sec"><h3>Waybill details needed (' + need.length + ')</h3></div>' + need.map(stopCard).join('') + (rest.length ? '<div class="sec"><h3>Your stops</h3></div>' : '');
+    return h + rest.map(stopCard).join('');
   }
   function stopCard(s) {
     var p0 = s.ps[0], st = s.rank === 0 ? 'out' : s.rank === 3 ? 'fail' : '';
     var allSel = s.ps.every(function (p) { return S.sel[p.b]; });
+    if (s.need) {
+      var pn = s.ps[0], selN = !!S.sel[pn.b];
+      return '<article class="stop need' + (S.select && selN ? ' sel' : '') + '" data-stop="' + esc(s.key) + '"><div class="stopno num" aria-label="Stop ' + s.no + '">' + s.no + '</div>' +
+        '<div class="stop-h"><div style="min-width:0"><b>Details needed</b><div class="addr">Not on the list yet. Tap to add the receiver\'s details from the waybill.</div></div>' +
+        (S.select ? '<button class="cbx' + (selN ? ' on' : '') + '" data-selstop="' + esc(s.key) + '" aria-label="Select this parcel"></button>' : '') + '</div>' +
+        (S.select ? '' : '<div class="stop-acts"><button class="pill" data-adddet="' + esc(pn.b) + '">' + I.pin + 'Add details</button></div>') + '<div class="parcels">' +
+        '<button class="parcel" data-p="' + esc(pn.b) + '">' + (S.select ? '<span class="cbx' + (selN ? ' on' : '') + '"></span>' : '<span class="pn num">#' + s.no + '</span>') +
+        '<span class="pmain"><span class="code">' + esc(pn.b) + '</span><span class="what">' + esc(pn.it || 'Parcel') + (pn.due ? ' · due ' + esc(pn.due) : '') + '</span>' +
+        '<span class="ptags">' + statusTag(pn.st) + (pn.queued ? ' <span class="tag t-sync">Waiting to send</span>' : '') + ' <span class="tag t-need">Pending details</span></span></span>' + (S.select ? '' : '<span class="chev">' + I.chev + '</span>') + '</button></div></article>';
+    }
     var h = '<article class="stop ' + st + (s.ps.length > 1 ? ' many' : '') + (S.select && allSel ? ' sel' : '') + '" data-stop="' + esc(s.key) + '"><div class="stopno num" aria-label="Stop ' + s.no + '">' + s.no + '</div>' +
       '<div class="stop-h"><div style="min-width:0"><b>' + esc(p0.nm || 'Customer') + '</b><div class="addr">' + esc(p0.ad) + (p0.ci ? ', ' + esc(p0.ci) : '') + '</div>' +
       (s.ps.length > 1 ? '<span class="multi">' + s.ps.length + ' parcels for this customer: hand over together</span>' : '') + '</div>' +
@@ -494,7 +506,7 @@
           : ios ? '<p style="margin:0">On iPhone: open this page in <b>Safari</b>, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</p>'
             : '<p style="margin:0">In Chrome: tap the <b>⋮</b> menu, then <b>Add to Home screen</b> or <b>Install app</b>.</p>') + '</div>';
     }
-    h += '<div class="sec"></div><button class="btn btn-ghost btn-block" id="sout2">Sign out</button><p class="small muted" style="text-align:center">Nexpede Rider ' + VERSION + ' · locks after 15 minutes without use</p>';
+    h += '<div class="sec"></div><button class="btn btn-ghost btn-block" id="sout2">Sign out</button><p class="small muted" style="text-align:center">© ' + new Date().getFullYear() + ' Nexpede Express · Every parcel, every door</p>';
     return h;
   }
 
@@ -520,6 +532,7 @@
         var all = ps.every(function (p) { return S.sel[p.b]; }); ps.forEach(function (p) { if (all) delete S.sel[p.b]; else S.sel[p.b] = true; }); renderView();
       };
     });
+    $$('[data-adddet]').forEach(function (b) { b.onclick = function () { var p = find(b.getAttribute('data-adddet')); if (p) detailsSheet(p); }; });
     $$('[data-delall]').forEach(function (b) {
       b.onclick = function () { var k = b.getAttribute('data-delall'); var ps = openParcels().filter(function (p) { return custKey(p) === k; }); deliverSheet(ps.map(function (p) { return p.b; }), false); };
     });
@@ -625,25 +638,64 @@
   }
 
   // receiver details for a parcel not on the pre-alert: name, phone, address, area (the office's tier follows the area)
+  function normPhone(x) {
+    var d = digits(x);
+    if (d.length === 13 && d.indexOf('234') === 0) d = '0' + d.slice(3);
+    if (d.length === 10 && d.charAt(0) !== '0') d = '0' + d;
+    return d;
+  }
+  function lev(a, b) {
+    var m = a.length, n = b.length, d = [], i, j;
+    for (i = 0; i <= m; i++) { d[i] = [i]; } for (j = 1; j <= n; j++) d[0][j] = j;
+    for (i = 1; i <= m; i++) for (j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[m][n];
+  }
+  function areaKey(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function closeAreas(c, cities) {
+    var k = areaKey(c); if (!k) return [];
+    return cities.map(function (x) {
+      var a = areaKey(x), sc;
+      if (a === k) sc = 0; else if (a.indexOf(k) === 0) sc = 1; else if ((' ' + a + ' ').indexOf(' ' + k + ' ') > -1) sc = 2; else if (a.indexOf(k) > -1) sc = 3;
+      else sc = 4 + Math.min.apply(null, [lev(k, a), lev(k, a.slice(0, k.length + 1))].concat(a.split(' ').map(function (w) { return lev(k, w); })));
+      return { x: x, sc: sc };
+    }).filter(function (o) { return o.sc <= 4 + Math.max(2, Math.floor(k.length / 3)); }).sort(function (a, b) { return a.sc - b.sc || a.x.length - b.x.length; }).slice(0, 4).map(function (o) { return o.x; });
+  }
   function detailsSheet(p) {
-    var cities = (S.data && S.data.cities) || [];
+    var cities = (S.data && S.data.cities) || [], warned = '', unknownArea = false;
     var h = '<h3>Receiver details</h3><p class="muted" style="margin:0 0 12px">' + esc(p.b) + ': copy them from the waybill.</p>' +
-      '<div class="field"><label for="xn">Receiver name</label><input class="input" id="xn" autocapitalize="words" value="' + esc(p.nm || '') + '"></div>' +
-      '<div class="field"><label for="xp">Phone number</label><input class="input" id="xp" type="tel" inputmode="tel" value="' + esc(p.ph || '') + '"></div>' +
-      '<div class="field"><label for="xa">Address</label><textarea class="input" id="xa" rows="2" style="resize:vertical">' + esc(p.ad || '') + '</textarea></div>' +
-      '<div class="field"><label for="xc">City / area</label><input class="input" id="xc" list="xcl" autocomplete="off" placeholder="Start typing, then pick from the list" value="' + esc(p.ci || '') + '">' +
+      '<div class="field"><label for="xn">Receiver name</label><input class="input" id="xn" autocapitalize="words" placeholder="John Doe" value="' + esc(p.pend ? '' : p.nm || '') + '"></div>' +
+      '<div class="field"><label for="xp">Phone number</label><input class="input" id="xp" type="tel" inputmode="tel" placeholder="08012345678" value="' + esc(p.pend ? '' : p.ph || '') + '"></div>' +
+      '<div class="field"><label for="xa">Address</label><textarea class="input" id="xa" rows="2" style="resize:vertical" placeholder="9, Nexpede Street, off Allen Avenue">' + esc(p.pend ? '' : p.ad || '') + '</textarea></div>' +
+      '<div class="field"><label for="xc">City / area</label><input class="input" id="xc" list="xcl" autocomplete="off" placeholder="Ikeja" value="' + esc(p.pend ? '' : p.ci || '') + '">' +
       '<datalist id="xcl">' + cities.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' +
-      '<div class="err hide" id="xerr"></div><div class="acts-2"><button class="btn btn-ghost" id="xcancel">Cancel</button><button class="btn btn-primary" id="xok">' + I.check + 'Save details</button></div>';
+      '<div id="xsug"></div><div class="err hide" id="xerr"></div><div class="acts-2"><button class="btn btn-ghost" id="xcancel">Cancel</button><button class="btn btn-primary" id="xok">' + I.check + 'Save details</button></div>';
     openSheet(h, { noFocus: true });
     $('#xcancel').onclick = closeSheet;
-    $('#xok').onclick = function () {
-      var n = $('#xn').value.trim(), ph = $('#xp').value.trim(), a = $('#xa').value.trim(), c = $('#xc').value.trim();
-      if (!n || !ph || !a || !c) return showErr('#xerr', 'Fill in all four: name, phone, address and area.');
-      if (digits(ph).length < 10) return showErr('#xerr', 'Check the phone number: it looks too short.');
-      if (cities.length && !cities.some(function (x) { return x.toLowerCase() === c.toLowerCase(); }) && !confirm('"' + c + '" is not on the area list, so the office will set the tier. Save anyway?')) return;
-      var m = cities.filter(function (x) { return x.toLowerCase() === c.toLowerCase(); })[0]; if (m) c = m;
-      closeSheet(); enqueue([{ barcode: p.b, action: 'details', name: n, phone: ph, address: a, city: c }]);
-    };
+    $('#xc').oninput = function () { unknownArea = false; $('#xsug').innerHTML = ''; };
+    function save() {
+      var n = $('#xn').value.trim().replace(/\s+/g, ' '), ph = normPhone($('#xp').value), a = $('#xa').value.trim(), c = $('#xc').value.trim();
+      $('#xerr').classList.add('hide');
+      if (!n || !$('#xp').value.trim() || !a || !c) return showErr('#xerr', 'Fill in all four: name, phone, address and area.');
+      if (!/^0\d{10}$/.test(ph)) return showErr('#xerr', 'This phone number looks wrong. It should be 11 digits, like 08012345678.');
+      var warn = [];
+      if (/\d/.test(n)) warn.push('the name has numbers in it');
+      if (a.length < 8 || !/[a-z]/i.test(a)) warn.push('the address looks too short');
+      if (warn.length && warned !== warn.join()) { warned = warn.join(); return showErr('#xerr', 'Check: ' + warn.join(' and ') + '. If it is right, tap Save details again.'); }
+      var exact = cities.filter(function (x) { return areaKey(x) === areaKey(c); })[0];
+      if (exact) c = exact;
+      else if (cities.length && !unknownArea) {
+        var sug = closeAreas(c, cities);
+        $('#xsug').innerHTML = '<div class="info" style="margin:0 0 10px">' + (sug.length ? 'Did you mean one of these? Tap it.' : 'We could not find "' + esc(c) + '".') +
+          '<div class="chips" style="margin:8px 0 0">' + sug.map(function (x) { return '<button class="chip" type="button" data-sug="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') +
+          '<button class="chip" type="button" id="xnone">My area is not on the list</button></div></div>';
+        $$('[data-sug]').forEach(function (b) { b.onclick = function () { $('#xc').value = b.getAttribute('data-sug'); $('#xsug').innerHTML = ''; save(); }; });
+        $('#xnone').onclick = function () { unknownArea = true; $('#xsug').innerHTML = ''; save(); };
+        return;
+      }
+      closeSheet(); enqueue([{ barcode: p.b, action: 'details', name: n, phone: ph, address: a, city: c, newArea: !exact }]);
+      if (!exact) toast('Saved. The office will check the area.');
+    }
+    $('#xok').onclick = save;
   }
 
   function failSheet(code) {

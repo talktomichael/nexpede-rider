@@ -134,7 +134,9 @@ a{color:var(--navy-3)}
 .stop.sel{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange)}
 .stopno{grid-row:1/span 3;background:var(--navy);color:#fff;font-family:var(--fc);font-weight:700;font-size:24px;display:flex;align-items:flex-start;justify-content:center;padding-top:14px;width:52px;border-radius:0}
 .run-next .stopno{width:44px;height:44px;border-radius:var(--r-s);align-items:center;padding:0;font-size:22px;flex:none}
-.stop.out .stopno{background:var(--teal)}
+.stop.need .stopno{background:#06B6D4}
+.stop.need{border-color:#A5E9F5}
+.t-need{background:#E0F7FB;color:#0E7490}
 .stop.many .stopno{background:var(--orange)}
 .stop.fail .stopno{background:var(--bad)}
 .stop.done .stopno{background:var(--ok)}
