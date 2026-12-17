@@ -1,8 +1,8 @@
-/* Nexpede Rider app v4.3.0 */
+/* Nexpede Rider app v4.4.0 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbypjbMV2PhKwmR9IoZKe4_wbBlggGtTpUweBGMfPUUaaUIRwHi5yLaP5jB5eCg2R5E3/exec';
-  var VERSION = '4.3.0';
+  var VERSION = '4.4.0';
   var IDLE_MS = 15 * 60 * 1000;
   var REASONS = ['Customer not reachable', 'Customer not available', 'Wrong or incomplete address', 'Customer refused', 'Customer asked to reschedule', 'Area not accessible', 'Other (write in Notes)'];
   var OPEN = { 'Assigned': 1, 'Out for Delivery': 1, 'Failed': 1, 'Rescheduled': 1, '': 1 };
@@ -254,7 +254,7 @@
       var r = Math.min.apply(null, ps.map(function (p) { return rank[p.st] == null ? 1 : rank[p.st]; }));
       return { key: k, ps: ps, need: ps.length === 1 && !!ps[0].pend, rank: r, due: Math.min.apply(null, ps.map(function (p) { return p.dueTs || 9e15; })), city: (ps[0].ci || '').toLowerCase() };
     });
-    stops.sort(function (a, b) { return (b.need - a.need) || a.rank - b.rank || a.due - b.due || (a.city < b.city ? -1 : a.city > b.city ? 1 : 0); });
+    stops.sort(function (a, b) { return (a.need - b.need) || a.rank - b.rank || a.due - b.due || (a.city < b.city ? -1 : a.city > b.city ? 1 : 0); });
     stops.forEach(function (s, i) { s.no = i + 1; });
     return stops;
   }
@@ -399,8 +399,9 @@
     if (S.route === 'bulk' && stops.length) h += '<div style="display:flex;gap:8px;margin:-4px 0 12px"><button class="btn btn-ghost btn-sm" id="selall">Select all shown</button><button class="btn btn-ghost btn-sm" id="selnone">Clear</button></div>';
     if (!stops.length) return h + '<div class="empty"><b>' + (op.length ? 'Nothing matches' : 'No parcels assigned to you') + '</b>' + (op.length ? 'Try another search or filter.' : 'When the office assigns parcels to you, they show up here.') + '</div>';
     var need = stops.filter(function (x) { return x.need; }), rest = stops.filter(function (x) { return !x.need; });
-    if (need.length) h += '<div class="sec"><h3>Waybill details needed (' + need.length + ')</h3></div>' + need.map(stopCard).join('') + (rest.length ? '<div class="sec"><h3>Your stops</h3></div>' : '');
-    return h + rest.map(stopCard).join('');
+    h += rest.map(stopCard).join('');
+    if (need.length) h += '<div class="sec"><h3>Waybill details needed (' + need.length + ')</h3></div><p class="small muted" style="margin:-6px 0 10px">Do these after your other deliveries.</p>' + need.map(stopCard).join('');
+    return h;
   }
   function stopCard(s) {
     var p0 = s.ps[0], st = s.rank === 0 ? 'out' : s.rank === 3 ? 'fail' : '';
