@@ -1,6 +1,6 @@
 /* Nexpede Rider service worker: caches the app shell so it opens fast and offline. Never caches the API. */
-var CACHE = 'nexpede-rider-4.0.0';
-var SHELL = ['./', 'index.html', 'app.css?v=4.0.0', 'app.js?v=4.0.0', 'manifest.webmanifest',
+var CACHE = 'nexpede-rider-4.1.0';
+var SHELL = ['./', 'index.html', 'app.css?v=4.1.0', 'app.js?v=4.1.0', 'manifest.webmanifest',
   'logo.svg', 'logo-white.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
 
 self.addEventListener('install', function (e) {

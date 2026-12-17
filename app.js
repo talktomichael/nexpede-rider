@@ -1,8 +1,8 @@
-/* Nexpede Rider app v4.0.0 */
+/* Nexpede Rider app v4.1.0 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbypjbMV2PhKwmR9IoZKe4_wbBlggGtTpUweBGMfPUUaaUIRwHi5yLaP5jB5eCg2R5E3/exec';
-  var VERSION = '4.0.0';
+  var VERSION = '4.1.0';
   var IDLE_MS = 15 * 60 * 1000;
   var REASONS = ['Customer not reachable', 'Customer not available', 'Wrong or incomplete address', 'Customer refused', 'Customer asked to reschedule', 'Area not accessible', 'Other (write in Notes)'];
   var OPEN = { 'Assigned': 1, 'Out for Delivery': 1, 'Failed': 1, 'Rescheduled': 1, '': 1 };
@@ -75,21 +75,73 @@
   var toastT;
   function toast(msg, bad) { var t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(function () { t.className = ''; }, 3200); }
 
+  // ---------------- offline unlock (PIN check on the phone) ----------------
+  function sha(str) {
+    if (!(window.crypto && crypto.subtle && window.TextEncoder)) return Promise.resolve('');
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode('nexpede|' + str)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    }).catch(function () { return ''; });
+  }
+  function rememberPin(name, pin) { sha(String(name).toUpperCase() + '|' + pin).then(function (h) { if (h) ls('lockh', { n: name, h: h }); }); }
+  function pinMatches(name, pin) {
+    var l = ls('lockh'); if (!l || !l.h) return Promise.resolve(false);
+    var ok = !name || String(name).trim().toUpperCase() === String(l.n).toUpperCase();
+    if (!ok) return Promise.resolve(false);
+    return sha(String(l.n).toUpperCase() + '|' + pin).then(function (h) { return h === l.h; });
+  }
+  function canLock() { var l = ls('lockh'), c = ls('data'); return !!(l && c && S.name && String(l.n).toUpperCase() === String(S.name).toUpperCase()); }
+
   // ---------------- session & inactivity ----------------
   function touch() { ls('last', Date.now()); }
-  ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, function () { if (S.token) touch(); }, { passive: true }); });
-  function idleCheck() { if (!S.token) return; var last = ls('last') || 0; if (Date.now() - last > IDLE_MS) signOut('You were signed out after 15 minutes of inactivity. Sign in again to continue.'); }
+  ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, function () { if (S.token && !S.locked) touch(); }, { passive: true }); });
+  function idleCheck() { if (!S.token || S.locked) return; var last = ls('last') || 0; if (Date.now() - last > IDLE_MS) { if (canLock()) lockApp(); else signOut('You were signed out after 15 minutes of inactivity. Sign in again to continue.'); } }
   setInterval(idleCheck, 20000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { idleCheck(); if (S.token) { refresh(true); flush(); } } });
 
+  // Locked after 15 minutes idle: the job list and anything waiting to send stay on the phone.
+  // The PIN unlocks it even with no network, so work never stops.
+  function lockApp() {
+    S.locked = true; closeSheet();
+    authShell('<h1>Welcome back</h1><p class="lead">For your security the app locked after 15 minutes. Enter your PIN to continue, ' + esc(S.name) + '.</p>' +
+      '<div class="err hide" id="kerr"></div><form id="kf" novalidate><div class="field"><label for="kpin">PIN</label><input class="input pin" id="kpin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" required></div>' +
+      '<button class="btn btn-primary btn-block" id="kgo" type="submit">Unlock</button></form>' +
+      '<div class="auth-foot"><button class="linkbtn" id="knot" type="button">Not ' + esc(S.name) + '? Sign out</button></div>');
+    $('#knot').onclick = function () { S.locked = false; signOut(); };
+    $('#kf').onsubmit = function (e) {
+      e.preventDefault();
+      var pin = $('#kpin').value.trim(), b = $('#kgo');
+      if (pin.length !== 4) return showErr('#kerr', 'Enter your 4-digit PIN.');
+      b.disabled = true;
+      pinMatches(S.name, pin).then(function (ok) {
+        if (ok) return unlock(pin);
+        if (!navigator.onLine) { b.disabled = false; return showErr('#kerr', 'PIN not correct.'); }
+        api({ action: 'login', id: S.name, pin: pin }).then(function (r) {
+          b.disabled = false;
+          if (!r.ok) return showErr('#kerr', r.error || 'PIN not correct.');
+          rememberPin(r.name, pin); S.locked = false; startSession(r, true);
+        }).catch(function () { b.disabled = false; showErr('#kerr', 'PIN not correct.'); });
+      });
+    };
+    setTimeout(function () { $('#kpin') && $('#kpin').focus(); }, 50);
+  }
+  function unlock(pin) {
+    S.locked = false; touch();
+    if (!S.data) { var c = ls('data'); if (c && c.name === S.name) { S.data = c.d; applyQueueToData(); } }
+    renderShell(); renderView(); syncChip();
+    if (navigator.onLine) {
+      api({ action: 'login', id: S.name, pin: pin }).then(function (r) { if (r.ok) { S.token = r.token; ls('token', r.token); refresh(true); flush(); } }).catch(function () { });
+    } else toast('Offline: your updates will send when you are back online');
+  }
   function signOut(msg) {
+    S.locked = false;
     if (S.token) api({ action: 'logout', token: S.token }).catch(function () { });
     S.token = null; S.data = null; S.sel = {}; S.select = false;
-    ls('token', null); ls('data', null);
+    ls('token', null); ls('data', null); ls('lockh', null);
     closeSheet();
     renderLogin(msg ? { info: msg } : {});
   }
   function onExpired() {
+    if (!navigator.onLine) return;
     S.token = null; ls('token', null);
     renderLogin({ info: 'Your session ended. Sign in again; anything waiting to send will go through after you sign in.' });
   }
@@ -115,8 +167,19 @@
       b.disabled = true; b.innerHTML = '<span class="spin"></span>';
       api({ action: 'login', id: id, pin: pin }).then(function (r) {
         if (!r.ok) { b.disabled = false; b.textContent = 'Sign in'; return showErr('#lerr', r.error); }
-        startSession(r);
-      }).catch(function () { b.disabled = false; b.textContent = 'Sign in'; showErr('#lerr', 'No connection. Check your data or Wi-Fi and try again.'); });
+        rememberPin(r.name, pin); startSession(r);
+      }).catch(function () {
+        pinMatches(id, pin).then(function (ok) {
+          var c = ls('data'), l = ls('lockh');
+          if (ok && c && l && c.name && String(c.name).toUpperCase() === String(l.n).toUpperCase()) {
+            S.name = l.n; ls('name', l.n); S.token = S.token || ls('token') || 'offline'; ls('token', S.token);
+            S.data = c.d; applyQueueToData(); S.route = 'overview'; location.hash = '#overview'; touch(); renderShell(); renderView();
+            toast('Offline: working from your saved list. Updates send when you are back online');
+            return;
+          }
+          b.disabled = false; b.textContent = 'Sign in'; showErr('#lerr', 'No connection. Check your data or Wi-Fi and try again.');
+        });
+      });
     };
     setTimeout(function () { (S.name ? $('#lpin') : $('#lid')).focus(); }, 50);
   }
@@ -141,14 +204,15 @@
         if (!r.ok) return showErr('#serr', r.error);
         openSheet('<div class="success"><div class="tick">' + I.check + '</div><h3>PIN created</h3><p class="muted">Welcome to Nexpede Rider, ' + esc(r.name) +
           '. Next time, sign in with your name or email and this PIN.</p><div class="acts-col"><button class="btn btn-primary btn-block" id="cont">Continue</button></div></div>', { lock: true });
+        rememberPin(r.name, p1);
         $('#cont').onclick = function () { closeSheet(); startSession(r); };
       }).catch(function () { b.disabled = false; b.textContent = 'Create PIN'; showErr('#serr', 'No connection. Check your data or Wi-Fi and try again.'); });
     };
   }
   function showErr(sel, msg) { var e = $(sel); e.textContent = msg; e.classList.remove('hide'); }
-  function startSession(r) {
+  function startSession(r, keepRoute) {
     S.token = r.token; S.name = r.name; ls('token', r.token); ls('name', r.name); touch();
-    S.route = 'overview'; location.hash = '#overview';
+    if (!keepRoute) { S.route = 'overview'; location.hash = '#overview'; }
     renderShell(); refresh(); flush();
   }
 
@@ -429,7 +493,7 @@
           : ios ? '<p style="margin:0">On iPhone: open this page in <b>Safari</b>, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</p>'
             : '<p style="margin:0">In Chrome: tap the <b>⋮</b> menu, then <b>Add to Home screen</b> or <b>Install app</b>.</p>') + '</div>';
     }
-    h += '<div class="sec"></div><button class="btn btn-ghost btn-block" id="sout2">Sign out</button><p class="small muted" style="text-align:center">Nexpede Rider ' + VERSION + ' · signs you out after 15 minutes without use</p>';
+    h += '<div class="sec"></div><button class="btn btn-ghost btn-block" id="sout2">Sign out</button><p class="small muted" style="text-align:center">Nexpede Rider ' + VERSION + ' · locks after 15 minutes without use</p>';
     return h;
   }
 
@@ -585,7 +649,7 @@
     api({ action: 'changePin', token: S.token, old: o, pin: p1, pin2: p2 }).then(function (r) {
       b.disabled = false;
       if (!r.ok) { if (r.expired) return onExpired(); return showErr('#perr', r.error); }
-      $('#pf').reset(); $('#perr').classList.add('hide'); toast('PIN changed');
+      rememberPin(S.name, p1); $('#pf').reset(); $('#perr').classList.add('hide'); toast('PIN changed');
     }).catch(function () { b.disabled = false; showErr('#perr', 'No connection. Try again.'); });
   }
 
@@ -626,11 +690,11 @@
   // ---------------- install (PWA) ----------------
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.installEvt = e; if (S.token) { renderShell(); if (S.route === 'profile') renderView(); } });
   function doInstall() { if (!S.installEvt) return; S.installEvt.prompt(); S.installEvt.userChoice.finally(function () { S.installEvt = null; renderShell(); if (S.route === 'profile') renderView(); }); }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function () { });
 
   // ---------------- boot ----------------
   function boot() {
-    if (S.token && Date.now() - (ls('last') || 0) > IDLE_MS) { S.token = null; ls('token', null); ls('data', null); renderLogin({ info: 'You were signed out after 15 minutes of inactivity. Sign in again to continue.' }); return; }
+    if (S.token && Date.now() - (ls('last') || 0) > IDLE_MS) { if (canLock()) { var c0 = ls('data'); S.data = c0.d; applyQueueToData(); S.route = (location.hash || '#overview').slice(1); if (!TITLES[S.route]) S.route = 'overview'; return lockApp(); } S.token = null; ls('token', null); ls('data', null); renderLogin({ info: 'You were signed out after 15 minutes of inactivity. Sign in again to continue.' }); return; }
     if (!S.token) return renderLogin();
     var c = ls('data'); if (c && c.name === S.name) { S.data = c.d; applyQueueToData(); }
     S.route = (location.hash || '#overview').slice(1); if (!TITLES[S.route]) S.route = 'overview'; S.select = S.route === 'bulk';
