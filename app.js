@@ -1,8 +1,8 @@
-/* Nexpede Rider app v4.1.0 */
+/* Nexpede Rider app v4.2.0 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbypjbMV2PhKwmR9IoZKe4_wbBlggGtTpUweBGMfPUUaaUIRwHi5yLaP5jB5eCg2R5E3/exec';
-  var VERSION = '4.1.0';
+  var VERSION = '4.2.0';
   var IDLE_MS = 15 * 60 * 1000;
   var REASONS = ['Customer not reachable', 'Customer not available', 'Wrong or incomplete address', 'Customer refused', 'Customer asked to reschedule', 'Area not accessible', 'Other (write in Notes)'];
   var OPEN = { 'Assigned': 1, 'Out for Delivery': 1, 'Failed': 1, 'Rescheduled': 1, '': 1 };
@@ -237,6 +237,7 @@
       if (q.action === 'out') p.st = 'Out for Delivery';
       if (q.action === 'delivered') { p.st = 'Delivered'; p.del = 'Waiting to send'; p.delTs = Date.parse(q.when) || Date.now(); }
       if (q.action === 'failed') { p.st = 'Failed'; p.fr = q.reason; }
+      if (q.action === 'details') { p.nm = q.name; p.ph = q.phone; p.ad = q.address; p.ci = q.city; p.pend = false; }
     });
   }
   function parcels() { return S.data ? S.data.parcels : []; }
@@ -373,7 +374,7 @@
       tile(s.delivered, 'Delivered in total', '#done') + tile(s.onTimePct == null ? '–' : s.onTimePct + '%', 'On time', '#done') + tile(hrs(s.avgHours), 'Average delivery time', '#done') + tile(stops.length, 'Stops left', '#jobs') + '</div>';
     h += '<div class="sec"><h3>Your money</h3><a href="#earnings">See details</a></div><div class="money">' +
       mrow('Owed to you now', s.balance, true) + mrow('Approved earnings', s.approved) + mrow('Waiting for POD approval', s.awaiting) + mrow('Paid to you so far', s.paid) + '</div>';
-    if (s.pendingDetails) h += '<p class="small muted" style="margin-top:10px">' + s.pendingDetails + ' parcel(s) are not on Gokari\'s list yet. Their pay shows as pending until the office gets the details.</p>';
+    if (s.pendingDetails) h += '<p class="small muted" style="margin-top:10px">' + s.pendingDetails + ' parcel(s) have pending details. Open the parcel and tap "Add receiver details" if you have them from the waybill.</p>';
     var q = myQueue().length;
     if (q) h += '<div class="info" style="margin-top:14px">' + q + ' update(s) are waiting to send. They go through by themselves when you have network.</div>';
     return h;
@@ -402,7 +403,7 @@
   function stopCard(s) {
     var p0 = s.ps[0], st = s.rank === 0 ? 'out' : s.rank === 3 ? 'fail' : '';
     var allSel = s.ps.every(function (p) { return S.sel[p.b]; });
-    var h = '<article class="stop ' + st + (S.select && allSel ? ' sel' : '') + '" data-stop="' + esc(s.key) + '"><div class="stopno num" aria-label="Stop ' + s.no + '">' + s.no + '</div>' +
+    var h = '<article class="stop ' + st + (s.ps.length > 1 ? ' many' : '') + (S.select && allSel ? ' sel' : '') + '" data-stop="' + esc(s.key) + '"><div class="stopno num" aria-label="Stop ' + s.no + '">' + s.no + '</div>' +
       '<div class="stop-h"><div style="min-width:0"><b>' + esc(p0.nm || 'Customer') + '</b><div class="addr">' + esc(p0.ad) + (p0.ci ? ', ' + esc(p0.ci) : '') + '</div>' +
       (s.ps.length > 1 ? '<span class="multi">' + s.ps.length + ' parcels for this customer: hand over together</span>' : '') + '</div>' +
       (S.select ? '<button class="cbx' + (allSel ? ' on' : '') + '" data-selstop="' + esc(s.key) + '" aria-label="Select all for this customer"></button>' : '') + '</div>' +
@@ -413,7 +414,7 @@
       var lbl = s.ps.length > 1 ? s.no + '.' + (i + 1) : '#' + s.no;
       h += '<button class="parcel" data-p="' + esc(p.b) + '">' + (S.select ? '<span class="cbx' + (S.sel[p.b] ? ' on' : '') + '"></span>' : '<span class="pn num">' + lbl + '</span>') +
         '<span class="pmain"><span class="code">' + esc(p.b) + '</span><span class="what">' + esc(p.it || 'Parcel') + (p.due ? ' · due ' + esc(p.due) : '') + '</span>' +
-        '<span class="ptags">' + statusTag(p.st) + (p.queued ? ' <span class="tag t-sync">Waiting to send</span>' : '') + (p.pend ? ' <span class="tag t-wait">Details pending</span>' : '') + '</span></span>' + (S.select ? '' : '<span class="chev">' + I.chev + '</span>') + '</button>';
+        '<span class="ptags">' + statusTag(p.st) + (p.queued ? ' <span class="tag t-sync">Waiting to send</span>' : '') + (p.pend ? ' <span class="tag t-wait">Pending details</span>' : '') + '</span></span>' + (S.select ? '' : '<span class="chev">' + I.chev + '</span>') + '</button>';
     });
     return h + '</div></article>';
   }
@@ -424,7 +425,7 @@
     if (!list.length) return h + '<div class="empty"><b>No deliveries yet</b>Parcels you deliver will be listed here with what you earned.</div>';
     return h + '<div class="list">' + list.map(function (p, i) {
       return '<button class="row" data-p="' + esc(p.b) + '"><span class="rn num">' + (list.length - i) + '</span><span class="rm"><b>' + esc(p.nm || p.b) + '</b><span>' + esc(p.b) + ' · ' + esc(p.del || '') + '</span></span><span class="rv"><b class="num">' + naira(p.pay) + (p.pend ? '*' : '') + '</b>' + payTag(p.ps) + '</span></button>';
-    }).join('') + '</div>' + (list.some(function (p) { return p.pend; }) ? '<p class="small muted">* Pending: parcel not on Gokari\'s list yet.</p>' : '');
+    }).join('') + '</div>' + (list.some(function (p) { return p.pend; }) ? '<p class="small muted">* Pending details</p>' : '');
   }
 
   function vHistory() {
@@ -560,12 +561,13 @@
   function openParcel(code) {
     var p = find(code); if (!p) return;
     var open = OPEN[p.st] && p.st !== 'Delivered';
-    var h = '<h3 class="num">' + esc(p.b) + '</h3><div>' + statusTag(p.st) + ' ' + (p.queued ? '<span class="tag t-sync">Waiting to send</span> ' : '') + (p.pend ? '<span class="tag t-wait">Details pending from Gokari</span>' : '') + '</div>' +
+    var h = '<h3 class="num">' + esc(p.b) + '</h3><div>' + statusTag(p.st) + ' ' + (p.queued ? '<span class="tag t-sync">Waiting to send</span> ' : '') + (p.pend ? '<span class="tag t-wait">Pending details</span>' : '') + '</div>' +
       '<dl class="kv"><dt>Customer</dt><dd>' + esc(p.nm || '–') + '</dd><dt>Phone</dt><dd>' + esc(p.ph || '–') + '</dd><dt>Address</dt><dd>' + esc(p.ad || '–') + '</dd><dt>Area</dt><dd>' + esc(p.ci || '–') + '</dd>' +
       '<dt>Item</dt><dd>' + esc(p.it || '–') + '</dd>' + (p.due ? '<dt>Due by</dt><dd>' + esc(p.due) + '</dd>' : '') + (p.del ? '<dt>Delivered</dt><dd>' + esc(p.del) + '</dd>' : '') +
       (p.fr ? '<dt>Failed reason</dt><dd>' + esc(p.fr) + (p.a1 ? ' (1st try ' + esc(p.a1) + (p.a2 ? ', 2nd ' + esc(p.a2) : '') + ')' : '') + '</dd>' : '') +
       '<dt>Your pay</dt><dd>' + naira(p.pay) + (p.pend ? ' (pending)' : '') + ' ' + payTag(p.ps) + '</dd></dl>' +
       '<div class="stop-acts" style="padding:0">' + (p.ph ? '<a class="pill" href="tel:' + esc(telLink(p.ph)) + '">' + I.phone + 'Call</a><a class="pill" href="' + waLink(p.ph) + '" target="_blank" rel="noopener">' + I.chat + 'WhatsApp</a>' : '') + '<a class="pill" href="' + mapLink(p.ad, p.ci) + '" target="_blank" rel="noopener">' + I.pin + 'Map</a></div>';
+    if (p.nd && !p.queued) h += '<div class="acts-col" style="margin-bottom:0"><button class="btn btn-ghost btn-block" id="adet">' + I.pin + (p.pend ? 'Add receiver details' : 'Edit receiver details') + '</button></div>';
     if (open && !p.queued) {
       h += '<div class="acts-col">' + (p.st !== 'Out for Delivery' ? '<button class="btn btn-ghost btn-block" id="aout">' + I.bike + 'Out for delivery</button>' : '') +
         '<button class="btn btn-primary btn-block" id="adel">' + I.check + 'Delivered</button><button class="btn btn-bad btn-block" id="afail">' + I.x + 'Could not deliver</button></div>';
@@ -574,6 +576,7 @@
     if ($('#aout')) $('#aout').onclick = function () { closeSheet(); enqueue([{ barcode: p.b, action: 'out' }]); };
     if ($('#adel')) $('#adel').onclick = function () { deliverSheet([p.b], false); };
     if ($('#afail')) $('#afail').onclick = function () { failSheet(p.b); };
+    if ($('#adet')) $('#adet').onclick = function () { detailsSheet(p); };
     if ($('#aclose')) $('#aclose').onclick = closeSheet;
   }
 
@@ -618,6 +621,28 @@
         closeSheet(); S.sel = {}; enqueue(items);
         if (useGps && !pos) toast('Saved without location (location was off or slow)');
       });
+    };
+  }
+
+  // receiver details for a parcel not on the pre-alert: name, phone, address, area (the office's tier follows the area)
+  function detailsSheet(p) {
+    var cities = (S.data && S.data.cities) || [];
+    var h = '<h3>Receiver details</h3><p class="muted" style="margin:0 0 12px">' + esc(p.b) + ': copy them from the waybill.</p>' +
+      '<div class="field"><label for="xn">Receiver name</label><input class="input" id="xn" autocapitalize="words" value="' + esc(p.nm || '') + '"></div>' +
+      '<div class="field"><label for="xp">Phone number</label><input class="input" id="xp" type="tel" inputmode="tel" value="' + esc(p.ph || '') + '"></div>' +
+      '<div class="field"><label for="xa">Address</label><textarea class="input" id="xa" rows="2" style="resize:vertical">' + esc(p.ad || '') + '</textarea></div>' +
+      '<div class="field"><label for="xc">City / area</label><input class="input" id="xc" list="xcl" autocomplete="off" placeholder="Start typing, then pick from the list" value="' + esc(p.ci || '') + '">' +
+      '<datalist id="xcl">' + cities.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' +
+      '<div class="err hide" id="xerr"></div><div class="acts-2"><button class="btn btn-ghost" id="xcancel">Cancel</button><button class="btn btn-primary" id="xok">' + I.check + 'Save details</button></div>';
+    openSheet(h, { noFocus: true });
+    $('#xcancel').onclick = closeSheet;
+    $('#xok').onclick = function () {
+      var n = $('#xn').value.trim(), ph = $('#xp').value.trim(), a = $('#xa').value.trim(), c = $('#xc').value.trim();
+      if (!n || !ph || !a || !c) return showErr('#xerr', 'Fill in all four: name, phone, address and area.');
+      if (digits(ph).length < 10) return showErr('#xerr', 'Check the phone number: it looks too short.');
+      if (cities.length && !cities.some(function (x) { return x.toLowerCase() === c.toLowerCase(); }) && !confirm('"' + c + '" is not on the area list, so the office will set the tier. Save anyway?')) return;
+      var m = cities.filter(function (x) { return x.toLowerCase() === c.toLowerCase(); })[0]; if (m) c = m;
+      closeSheet(); enqueue([{ barcode: p.b, action: 'details', name: n, phone: ph, address: a, city: c }]);
     };
   }
 

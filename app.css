@@ -134,13 +134,14 @@ a{color:var(--navy-3)}
 .stop.sel{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange)}
 .stopno{grid-row:1/span 3;background:var(--navy);color:#fff;font-family:var(--fc);font-weight:700;font-size:24px;display:flex;align-items:flex-start;justify-content:center;padding-top:14px;width:52px;border-radius:0}
 .run-next .stopno{width:44px;height:44px;border-radius:var(--r-s);align-items:center;padding:0;font-size:22px;flex:none}
-.stop.out .stopno{background:var(--orange)}
+.stop.out .stopno{background:var(--teal)}
+.stop.many .stopno{background:var(--orange)}
 .stop.fail .stopno{background:var(--bad)}
 .stop.done .stopno{background:var(--ok)}
 .stop-h{padding:12px 14px 6px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .stop-h b{font-size:17px;display:block;line-height:1.25;overflow-wrap:anywhere}
 .stop-h .addr{font-size:14px;color:var(--ink-2);margin-top:2px}
-.multi{display:inline-block;margin-top:6px;background:var(--teal-l);color:#05636A;font-weight:700;font-size:13px;padding:2px 8px;border-radius:999px}
+.multi{display:inline-block;margin-top:6px;background:var(--orange-l);color:var(--orange-d);font-weight:700;font-size:13px;padding:2px 8px;border-radius:999px}
 .stop-acts{display:flex;gap:6px;padding:0 14px 10px;flex-wrap:wrap}
 .pill{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:#fff;font-weight:600;font-size:14px;text-decoration:none;color:var(--navy)}
 .pill svg{width:17px;height:17px}
